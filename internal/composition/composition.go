@@ -74,7 +74,9 @@ type HandlerOptions struct {
 	SaName            string
 	SaNamespace       string
 	SafeReleaseName   bool
-	Mapper            apimeta.RESTMapper
+	// HelmForce makes the create-time Helm install, and the upgrade used when a failed install left the release behind, replace existing resources.
+	HelmForce bool
+	Mapper    apimeta.RESTMapper
 }
 
 func NewHandler(opts *HandlerOptions) controller.ExternalClient {
@@ -87,6 +89,7 @@ func NewHandler(opts *HandlerOptions) controller.ExternalClient {
 		saName:            opts.SaName,
 		saNamespace:       opts.SaNamespace,
 		safeReleaseName:   opts.SafeReleaseName,
+		helmForce:         opts.HelmForce,
 		mapper:            opts.Mapper,
 	}
 }
@@ -104,6 +107,8 @@ type handler struct {
 	saNamespace       string
 	// Feature flag to disable random suffix in Helm release names. This is highly discouraged as it can lead to release name collisions, but it can be useful for certain complex charts that have issues with long release names.
 	safeReleaseName bool
+	// When set, create-time Helm install and the failed-install retry upgrade replace existing resources.
+	helmForce bool
 }
 
 func (h *handler) Observe(ctx context.Context, mg *unstructured.Unstructured) (controller.ExternalObservation, error) {
@@ -455,6 +460,14 @@ func (h *handler) Create(ctx context.Context, mg *unstructured.Unstructured) err
 		InsecureSkipTLSverify: pkg.InsecureSkipTLSverify,
 		PostRenderer:          postrenderLabels,
 	}
+	// Copy so Force applies only to the create-time install and the failed-install retry upgrade.
+	// Observe builds its own config and keeps the default merge behavior.
+	createConfig := actionConfig
+	if h.helmForce {
+		copied := *actionConfig
+		copied.Force = true
+		createConfig = &copied
+	}
 
 	// Check if the release already exists before attempting to install, this can happen if the create event is triggered after a failed install
 	rel, err := hc.GetRelease(ctx, releaseName, &helmconfig.GetConfig{})
@@ -466,14 +479,14 @@ func (h *handler) Create(ctx context.Context, mg *unstructured.Unstructured) err
 		log.Debug("Release already exists, upgrading instead of installing.")
 		rel, err = helmMetrics.TimedUpgradeWithResult(func() (*helmconfig.Release, error) {
 			return hc.Upgrade(ctx, releaseName, pkg.URL, &helmconfig.UpgradeConfig{
-				ActionConfig: actionConfig,
+				ActionConfig: createConfig,
 				MaxHistory:   helmMaxHistory,
 			})
 		})
 	} else {
 		rel, err = helmMetrics.TimedInstallWithResult(func() (*helmconfig.Release, error) {
 			return hc.Install(ctx, releaseName, pkg.URL, &helmconfig.InstallConfig{
-				ActionConfig: actionConfig,
+				ActionConfig: createConfig,
 			})
 		})
 		if err != nil {

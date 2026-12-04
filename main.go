@@ -81,6 +81,8 @@ func main() {
 		env.Int("COMPOSITION_CONTROLLER_METRICS_SERVER_PORT", 0), "The address to bind the metrics server to. If empty, metrics server is disabled.")
 	safeReleaseName := flag.Bool("safe-release-name",
 		env.Bool("COMPOSITION_CONTROLLER_SAFE_RELEASE_NAME", true), "If disabled the randmom suffix is not appended in the Helm release name. This can be useful for avoid having problems with complex helm charts. The use of this option is highly discouraged, as it can lead to release name collisions.")
+	helmForce := flag.Bool("helm-force",
+		env.Bool("COMPOSITION_CONTROLLER_HELM_FORCE", false), "If enabled, Helm install and the create-time retry upgrade replace existing resources. This patches keep-policy resources left behind when a release is uninstalled while reconciliation is paused. Disabled by default because replace can fail on immutable fields and can drop values the chart does not render.")
 	otelEnabled := flag.Bool("otel-enabled", env.Bool("OTEL_ENABLED", false), "Enable OTLP metrics export for provider-runtime telemetry.")
 	otelServiceName := flag.String("otel-service-name", serviceName, "The service name attached to exported OTLP metrics.")
 	otelExportInterval := flag.Duration("otel-export-interval", env.Duration("OTEL_EXPORT_INTERVAL", defaultOtelExportInterval), "The interval used to export OTLP metrics.")
@@ -166,6 +168,7 @@ func main() {
 		WithValues("maxErrorRetry", *maxErrorRetry).
 		WithValues("metricsServerPort", *metricsServerPort).
 		WithValues("safeReleaseName", *safeReleaseName).
+		WithValues("helmForce", *helmForce).
 		Info("Starting composition dynamic controller.")
 
 	log.WithValues("deploymentName", *deploymentName).
@@ -237,6 +240,7 @@ func main() {
 		SaName:            *saName,
 		SaNamespace:       *saNamespace,
 		SafeReleaseName:   *safeReleaseName,
+		HelmForce:         *helmForce,
 		Mapper:            mapper,
 	})
 
